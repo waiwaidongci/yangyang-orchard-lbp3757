@@ -18,6 +18,7 @@ class DatasetItem(BaseModel):
     name: str
     checksum: str
     row_count: int
+    revision: int
     created_at: datetime
 
 

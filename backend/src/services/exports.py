@@ -13,9 +13,23 @@ def publication(run_id):
         run = runs.retrieve(conn, run_id)
         if run is None:
             raise Problem(404, "run_missing", "Run was not found.")
-        review = reviews.retrieve(conn, run_id)
-    if review is None or review["verdict"] != Verdict.APPROVE:
+        # 撤样后重算的续发单：沿 supersedes 链找到最近一张已签收的原单。
+        signed = reviews.retrieve(conn, run_id)
+        ancestor, ancestor_id, steps = run, run_id, 1
+        while signed is None and ancestor["supersedes"] is not None and steps < 64:
+            ancestor = runs.retrieve(conn, ancestor["supersedes"])
+            if ancestor is None:
+                break
+            ancestor_id = ancestor["id"]
+            signed = reviews.retrieve(conn, ancestor_id)
+            steps += 1
+    if signed is None or signed["verdict"] != Verdict.APPROVE:
         raise Problem(409, "release_not_approved", "Publication requires reviewer approval.")
+    if not run["report"]["handoff"]["eligible"]:
+        # 过原门槛才续发：重算单必须仍达到交接门槛，否则按未通过处理。
+        raise Problem(409, "gate_not_met", "The batch no longer meets the original handoff gate.")
+    release_source = ancestor_id
+    snapshot = signed["snapshot"] or {}
     return {
         "release_id": run_id,
         "resource": RESOURCE,
@@ -24,7 +38,16 @@ def publication(run_id):
         "handoff": run["report"]["handoff"],
         "diagnostics": run["report"]["diagnostics"],
         "artifact": run["report"]["artifact"],
-        "review": review,
+        "review": reviews.retrieve(conn, run_id),
+        "acceptance": {
+            "source_run_id": release_source,
+            "verdict": snapshot.get("verdict"),
+            "note": snapshot.get("note"),
+            "handoff": snapshot.get("handoff"),
+            "patch_count": len(snapshot.get("patches", [])),
+            "patches": snapshot.get("patches", []),
+            "superseded_by": run["superseded_by"],
+        },
     }
 
 

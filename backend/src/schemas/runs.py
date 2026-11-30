@@ -17,12 +17,15 @@ class RunInput(BaseModel):
 class RunItem(BaseModel):
     id: UUID
     dataset_id: UUID
+    dataset_revision: int
     state: RunState
     parameters: Parameters
     attempts: int
     created_at: datetime
     finished_at: datetime | None
     failure: str | None
+    supersedes: UUID | None = None
+    superseded_by: UUID | None = None
 
 
 class RunDetail(RunItem):

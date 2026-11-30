@@ -22,10 +22,25 @@ def decide(run_id, actor_id, data):
             if existing["verdict"] == data.verdict and existing["note"] == data.note:
                 return existing
             raise Problem(409, "review_finalized", "This run already has a final review.")
+        # 撤样先落账就停签旧单：签收读的是落账后的 superseded_by，撤样先到则旧单不可签。
+        if run["superseded_by"] is not None:
+            raise Problem(409, "run_superseded", "The batch lost a withdrawn leaf; sign its recount instead.")
         if run["state"] != RunState.SUCCEEDED:
             raise Problem(409, "run_not_complete", "Review requires a successful run.")
         if data.verdict == Verdict.APPROVE and not run["report"]["handoff"]["eligible"]:
             raise Problem(409, "gate_not_met", "The reported value did not meet the handoff rule.")
-        review = reviews.create(conn, run_id, actor_id, data)
+        # 已签收的巡检照原单验收：把判定与每票对应的参考叶编号一并落账。
+        snapshot = {
+            "verdict": data.verdict.value, "note": data.note,
+            "dataset_sha256": run["report"]["dataset_sha256"],
+            "handoff": run["report"]["handoff"],
+            "patches": [
+                {"id": row["id"], "leaf": row["leaf"],
+                 "matching_reference_patches": row["matching_reference_patches"],
+                 "supporting_reference_leaves": row["supporting_reference_leaves"]}
+                for row in run["report"]["artifact"]["records"]
+            ],
+        }
+        review = reviews.create(conn, run_id, actor_id, data, snapshot)
         audit.record(conn, actor_id, "review.finalized", run_id, {"verdict": data.verdict.value})
         return review

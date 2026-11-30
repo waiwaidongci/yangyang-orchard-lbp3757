@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,3 +17,4 @@ class ReviewItem(ReviewInput):
     run_id: UUID
     reviewer: str
     created_at: datetime
+    snapshot: dict[str, Any] = Field(default_factory=dict)
